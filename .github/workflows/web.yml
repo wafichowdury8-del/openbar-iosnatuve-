@@ -1,0 +1,53 @@
+name: Publish OpenBar for the web
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/web.yml", "web/**"]
+  schedule:
+    - cron: "41 9 * * *"
+concurrency: web
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: tag
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tag=$(gh api repos/margbug01/OpenBar/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+)*$ ]] || { echo "Unexpected tag: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: margbug01/OpenBar
+          ref: ${{ steps.tag.outputs.tag }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with: { go-version-file: src/work/go.mod, cache: false }
+      - run: python3 web/patch.py src/work
+      - name: Build
+        env: { TAG: "${{ steps.tag.outputs.tag }}" }
+        run: |
+          mkdir site; cp web/site/* site/
+          cp src/work/assets/icon.png src/LICENSE site/; cp -r src/licenses site/licenses
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" site/
+          (cd src/work && GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o ../../site/app.wasm .)
+          name="app.$(sha256sum site/app.wasm | cut -c1-12).wasm"
+          mv site/app.wasm "site/$name"; sed -i "s/app\.wasm/$name/" site/index.html
+          grep -q "$name" site/index.html; echo "$TAG" > site/version.txt; ls -la site
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

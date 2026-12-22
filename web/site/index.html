@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <title>OpenBar</title>
+    <script>
+      // The toolbar needs about 550 points: a phone held upright shows it smaller.
+      const viewport = document.querySelector("meta[name=viewport]")
+      const upright = matchMedia("(orientation: portrait)")
+      const fit = () => {
+        const narrow = upright.matches && Math.min(screen.width, screen.height) < 550
+        viewport.content = (narrow ? "width=550" : "width=device-width, initial-scale=1, maximum-scale=1") + ", user-scalable=no, viewport-fit=cover"
+      }
+      fit(); upright.addEventListener("change", fit)
+    </script>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="OpenBar">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icon.png">
+    <link rel="apple-touch-icon" href="icon.png">
+    <style>
+      :root { color-scheme: light dark; }
+      html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: #131722; }
+      #mygo { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: none; -webkit-user-select: none; user-select: none; }
+      #status { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; color: #b2b5be; font: 15px system-ui; text-align: center; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <div id="status" role="status">Loading OpenBar…</div>
+    <div id="mygo"></div>
+    <script src="config.js"></script>
+    <script src="fs.js"></script>
+    <script src="net.js"></script>
+    <script src="pinch.js"></script>
+    <script src="wasm_exec.js"></script>
+    <script>
+      (async () => {
+        const status = document.getElementById("status")
+        try {
+          await openbarFiles.load()
+          const go = new Go()
+          go.env = { HOME: "/home", TMPDIR: "/tmp" }
+          const { instance } = await WebAssembly.instantiateStreaming(fetch("app.wasm"), go.importObject)
+          const run = go.run(instance)
+          status.remove()
+          await run
+          document.body.append(Object.assign(document.createElement("div"), { id: "status", textContent: "OpenBar stopped. Reload to start it again." }))
+        } catch (e) {
+          status.textContent = "OpenBar did not load: " + e
+          document.body.append(status)
+        }
+      })()
+    </script>
+  </body>
+</html>
