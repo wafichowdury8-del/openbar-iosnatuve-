@@ -1,0 +1,81 @@
+name: Build OpenBar for iOS
+on:
+  workflow_dispatch:
+    inputs:
+      force: { description: Rebuild even if this version exists, type: boolean, default: false }
+  push:
+    branches: [main]
+    paths: [".github/workflows/build.yml", "scripts/**"]
+  schedule:
+    - cron: "17 9 * * *"
+permissions:
+  contents: write
+concurrency: build
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.c.outputs.tag }}
+      build: ${{ steps.c.outputs.build }}
+    steps:
+      - id: c
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || github.event_name == 'push' }}
+        run: |
+          tag=$(gh api repos/margbug01/OpenBar/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+)*$ ]] || { echo "Unexpected tag: $tag"; exit 1; }
+          build=true
+          if [ "$FORCE" != true ] && gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then build=false; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"; echo "build=$build" >> "$GITHUB_OUTPUT"
+  # Upstream code is compiled here, with a read-only token.
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with:
+          repository: margbug01/OpenBar
+          ref: ${{ needs.check.outputs.tag }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with: { go-version-file: src/work/go.mod, cache: false }
+      - name: Install the mygo version OpenBar pins
+        working-directory: src/work
+        run: |
+          go install "github.com/egoist/mygo/cmd/mygo@$(go list -m -f '{{.Version}}' github.com/egoist/mygo)"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - run: python3 scripts/ios_config.py src/work/mygo.json
+      - name: Build unsigned .ipa
+        working-directory: src/work
+        run: |
+          mygo doctor || true
+          mygo build -platform ios
+      - run: |
+          ipa=$(find src -name '*.ipa' | head -1); test -n "$ipa"
+          cp "$ipa" OpenBar.ipa; unzip -l OpenBar.ipa | tail -20
+      - uses: actions/upload-artifact@v4
+        with: { name: ipa, path: OpenBar.ipa, if-no-files-found: error }
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ipa }
+      - name: Publish release and update the AltStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "OpenBar iOS $TAG" --notes "Unsigned, unofficial iOS build of OpenBar $TAG."
+          gh release upload "$TAG" OpenBar.ipa --clobber
+          python3 scripts/source.py OpenBar.ipa "$TAG" "$GITHUB_REPOSITORY"
+          git config user.name github-actions; git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add apps.json; git diff --cached --quiet || { git commit -m "Update source to $TAG"; git push; }
