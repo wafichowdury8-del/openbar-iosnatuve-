@@ -1,0 +1,29 @@
+{
+  "name": "OpenBar iOS",
+  "identifier": "openbar-ios.wafichowdury8-del",
+  "apps": [
+    {
+      "name": "OpenBar",
+      "bundleIdentifier": "dev.margbug.candle",
+      "developerName": "margbug01 (unofficial iOS build)",
+      "localizedDescription": "Unofficial iOS build of OpenBar, an open-source charting app.",
+      "iconURL": "https://raw.githubusercontent.com/margbug01/OpenBar/main/work/assets/icon.png",
+      "versions": [
+        {
+          "version": "0.20.17",
+          "buildVersion": "0.20.17",
+          "date": "2027-01-01",
+          "localizedDescription": "OpenBar v0.20.17",
+          "downloadURL": "https://github.com/wafichowdury8-del/openbar-iosnatuve-/releases/download/v0.20.17/OpenBar.ipa",
+          "size": 14826641,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
